@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Broadcast</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f0f0f0;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .video-container {
+            width: 100%;
+            background: #000;
+            margin: 20px 0;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        #videoCanvas {
+            width: 100%;
+            display: block;
+        }
+        .status {
+            padding: 10px;
+            text-align: center;
+            margin: 10px 0;
+            border-radius: 4px;
+        }
+        .disconnected {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin: 20px 0;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        #startBtn {
+            background: #28a745;
+            color: white;
+        }
+        #stopBtn {
+            background: #dc3545;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Broadcasting camera</h1>
+
+    <div id="status" class="status disconnected">
+        Не подключено
+    </div>
+
+    <div class="video-container">
+        <canvas id="videoCanvas"></canvas>
+    </div>
+
+    <div class="controls">
+        <button id="startBtn" onclick="connectWebSocket()">Begin broadcast</button>
+        <button id="stopBtn" onclick="disconnectWebSocket()">Stop</button>
+    </div>
+</div>
+
+<script>
+    let websocket = null;
+    let canvas = document.getElementById('videoCanvas');
+    let ctx = canvas.getContext('2d');
+    let statusElement = document.getElementById('status');
+
+    function updateStatus(message, isConnected) {
+        statusElement.textContent = message;
+        statusElement.className = `status ${isConnected ? 'connected' : 'disconnected'}`;
+    }
+
+    function connectWebSocket() {
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+            return;
+        }
+
+        updateStatus('Connecting...', false);
+
+        try {
+            websocket = new WebSocket('ws://localhost:8090/cameras/1/ws');
+
+            websocket.onopen = function() {
+                updateStatus('Connected: grabbing frames...', true);
+                console.log('WebSocket connected');
+            };
+
+            websocket.onmessage = function(event) {
+                if (event.data instanceof Blob) {
+                    processVideoData(event.data);
+                } else {
+                    console.log('Text data gained:', event.data);
+                }
+            };
+
+            websocket.onerror = function(error) {
+                console.error('WebSocket error:', error);
+                updateStatus('Connection errror', false);
+            };
+
+            websocket.onclose = function(event) {
+                console.log('WebSocket disabled:', event.code, event.reason);
+                updateStatus('Disabled', false);
+            };
+
+        } catch (error) {
+            console.error('Error WebSocket creating:', error);
+            updateStatus('Connection error', false);
+        }
+    }
+
+    function processVideoData(blob) {
+        const img = new Image();
+        img.onload = function() {
+            canvas.width = img.width;
+            canvas.height = img.height;
+
+            ctx.drawImage(img, 0, 0, img.width, img.height);
+
+            URL.revokeObjectURL(img.src);
+        };
+
+        img.onerror = function() {
+            console.error('img load error');
+            URL.revokeObjectURL(img.src);
+        };
+
+        img.src = URL.createObjectURL(blob);
+    }
+
+    function disconnectWebSocket() {
+        if (websocket) {
+            websocket.close();
+            websocket = null;
+        }
+        updateStatus('Disabled', false);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    window.addEventListener('load', function() {
+        // connectWebSocket(); // uncomment to auto connect
+    });
+
+    window.addEventListener('beforeunload', function() {
+        disconnectWebSocket();
+    });
+</script>
+</body>
+</html>
